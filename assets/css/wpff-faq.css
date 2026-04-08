@@ -1,6 +1,27 @@
 /* ==========================================================================
    WPFF FAQ — Frontend styles
    ========================================================================== */
+::details-content {
+  transition:
+    height 0.5s ease,
+    content-visibility 0.5s ease allow-discrete;
+  overflow: clip;
+}
+
+/* Browser supports interpolate-size */
+@supports (interpolate-size: allow-keywords) {
+  details {
+    interpolate-size: allow-keywords;
+  }
+
+  ::details-content {
+    height: 0;
+  }
+
+  [open]::details-content {
+    height: auto;
+  }
+}
 
 .wpff-faq-tab {
   padding: 0.5rem 0;
@@ -98,10 +119,6 @@ details.wpff-item[open] .wpff-toggle-icon::after {
 }
 
 /* Answer body */
-.wpff-toggle-body-wrap {
-  overflow: hidden;
-}
-
 .wpff-toggle-body {
   padding: 0.85rem 1.25rem 1.1rem 3.65rem;
   font-size: 0.95rem;
