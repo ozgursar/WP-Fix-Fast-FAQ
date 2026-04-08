@@ -5,65 +5,121 @@
 #wpff-faq-repeater {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
-  margin-top: 0.5rem;
+  gap: 2rem;
+  margin-top: 1rem;
+  padding: 1rem;
 }
 
 /* Single Q&A row */
 .wpff-qa-row {
-  background: #f9f9f9;
+  display: grid;
+  grid-template-columns: 2.5rem 1fr;
+  gap: 0;
+  background: #fafafa;
   border: 1px solid #ddd;
   border-radius: 4px;
-  padding: 1rem 1.25rem 1.25rem;
   position: relative;
+  counter-increment: qa-counter;
 }
 
-/* Row header: label + remove button */
+.wpff-qa-row:hover {
+  border-color: #999;
+}
+
+/* Number column */
+.wpff-qa-number {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 1rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #999;
+  background-color: #f0f0f0;
+  border-radius: 3px;
+  line-height: 1;
+  user-select: none;
+}
+
+/* Fields column */
+.wpff-qa-fields {
+  position: relative;
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.5rem;
+}
+
+/* Row header: remove button aligned to top-right */
 .wpff-qa-row-header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 0.5rem;
-}
-
-.wpff-qa-row-header strong {
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #666;
+  justify-content: flex-end;
 }
 
 .wpff-remove-row {
+  position: absolute;
+  top: 0.8rem;
+  right: 1.5rem;
   color: #b32d2e !important;
-  font-size: 0.8rem;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  padding: 0 !important;
+  border: none !important;
+  background: none !important;
 }
 
 .wpff-remove-row:hover {
   color: #8a1e1e !important;
-  text-decoration: underline;
+}
+
+.wpff-remove-row::after {
+  content: 'Remove';
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 5px;
+  background: #1a1a1a;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 500;
+  padding: 0.25rem 0.5rem;
+  border-radius: 3px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+.wpff-remove-row:hover::after {
+  opacity: 1;
+}
+
+/* Field labels */
+.wpff-qa-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #888;
+  margin: 0;
+}
+
+.wpff-qa-label.answer {
+  margin-top: 2rem;
+  margin-bottom: -2rem;
 }
 
 /* Question input */
 .wpff-question-input {
-  margin-bottom: 0.75rem !important;
-}
-
-/* Answer label */
-.wpff-qa-row > p {
-  margin: 0 0 0.35rem;
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #666;
+  margin: 0 !important;
+  font-size: 1rem;
 }
 
 /* Add button */
 #wpff-add-row {
-  margin-top: 0.75rem;
-}
-
-/* Drag handle hint (future-proof) */
-.wpff-qa-row:hover {
-  border-color: #999;
+  margin-top: 0.5rem;
+  align-self: flex-start;
 }

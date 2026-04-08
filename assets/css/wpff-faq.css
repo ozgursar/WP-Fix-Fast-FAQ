@@ -23,18 +23,18 @@
   }
 }
 
-.wpff-faq-tab {
+.wpff-faq {
   padding: 0.5rem 0;
 }
 
-.wpff-toggle-list {
+.wpff-faq__list {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
 }
 
 /* Item wrapper */
-details.wpff-item {
+details.wpff-faq__item {
   background: #fff;
   border: 1.5px solid #d8d8d4;
   border-radius: 4px;
@@ -42,15 +42,15 @@ details.wpff-item {
   transition: border-color 0.25s;
 }
 
-details.wpff-item:hover {
+details.wpff-faq__item:hover {
   border-color: #999;
 }
-details.wpff-item[open] {
+details.wpff-faq__item[open] {
   border-color: #1a1a1a;
 }
 
 /* Summary row */
-details.wpff-item summary {
+details.wpff-faq__item .wpff-faq__summary {
   list-style: none;
   display: flex;
   align-items: center;
@@ -62,81 +62,40 @@ details.wpff-item summary {
   user-select: none;
 }
 
-details.wpff-item summary::-webkit-details-marker {
+details.wpff-faq__item .wpff-faq__summary::-webkit-details-marker {
   display: none;
 }
 
-/* +/− icon */
-.wpff-toggle-icon {
+/* toggle icon */
+.wpff-faq__icon {
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  border: 1.5px solid #1a1a1a;
-  border-radius: 3px;
-  position: relative;
-  transition:
-    background 0.25s,
-    color 0.25s;
+  transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
   color: #1a1a1a;
 }
 
-.wpff-toggle-icon::before,
-.wpff-toggle-icon::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  background: currentColor;
-  border-radius: 1px;
-  transition:
-    transform 0.4s cubic-bezier(0.4, 0, 0.2, 1),
-    opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-/* Horizontal bar */
-.wpff-toggle-icon::before {
-  width: 12px;
-  height: 1.5px;
-  transform: translate(-50%, -50%);
-}
-
-/* Vertical bar */
-.wpff-toggle-icon::after {
-  width: 1.5px;
-  height: 12px;
-  transform: translate(-50%, -50%);
-}
-
-/* Open state: fill icon, collapse vertical bar */
-details.wpff-item[open] .wpff-toggle-icon {
-  background: #1a1a1a;
-  color: #fff;
-}
-
-details.wpff-item[open] .wpff-toggle-icon::after {
-  transform: translate(-50%, -50%) rotate(90deg);
-  opacity: 0;
+details.wpff-faq__item[open] .wpff-faq__icon {
+  transform: rotate(90deg);
 }
 
 /* Answer body */
-.wpff-toggle-body {
-  padding: 0.85rem 1.25rem 1.1rem 3.65rem;
+.wpff-faq__body {
+  padding: 0.85rem 1.25rem 1.1rem 3.4rem;
   font-size: 0.95rem;
   line-height: 1.65;
   color: #555;
-  border-top: 1px solid #ebebeb;
+  border-top: 1px solid #d8d8d4;
 }
 
 /* Inline content resets inside answer */
-.wpff-toggle-body p:first-child {
+.wpff-faq__body p:first-child {
   margin-top: 0;
 }
-.wpff-toggle-body p:last-child {
+.wpff-faq__body p:last-child {
   margin-bottom: 0;
 }
 
-.wpff-toggle-body ul,
-.wpff-toggle-body ol {
+.wpff-faq__body ul,
+.wpff-faq__body ol {
   margin-left: 1.25rem;
   padding-left: 0;
 }

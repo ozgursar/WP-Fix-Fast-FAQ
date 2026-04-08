@@ -54,7 +54,7 @@ class WPFF_FAQ {
 		// Schema
 		add_action( 'wp_head', array( $this, 'output_faq_schema' ) );
 
-		// wp_kses: allow <details> / <summary>
+		// wp_kses: allow <details> / <summary class="wpff-faq__summary">
 		add_filter( 'wp_kses_allowed_html', array( $this, 'allow_details_tags' ), 10, 2 );
 
 		// Assets
@@ -150,23 +150,23 @@ class WPFF_FAQ {
 		$a        = isset( $pair['answer'] ) ? $pair['answer'] : '';
 		$field_id = 'wpff_qa_answer_' . $index;
 		?>
-		<div class="wpff-qa-row" data-index="<?php echo esc_attr( $index ); ?>">
+	<div class="wpff-qa-row" data-index="<?php echo esc_attr( $index ); ?>">
+		<div class="wpff-qa-number"><?php echo esc_html( (int) $index + 1 ); ?></div>
+		<div class="wpff-qa-fields">
 			<div class="wpff-qa-row-header">
-				<strong><?php esc_html_e( 'Q:', 'wpff-faq' ); ?></strong>
-				<button type="button" class="wpff-remove-row button-link button-link-delete">
-					<?php esc_html_e( 'Remove', 'wpff-faq' ); ?>
-				</button>
+			<button type="button" class="wpff-remove-row button-link" aria-label="<?php esc_attr_e( 'Remove', 'wpff-faq' ); ?>">
+				<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>
+			</button>
 			</div>
-
-			<input
-				type="text"
-				name="wpff_qa[<?php echo esc_attr( $index ); ?>][question]"
-				value="<?php echo esc_attr( $q ); ?>"
-				placeholder="<?php esc_attr_e( 'Enter question…', 'wpff-faq' ); ?>"
-				class="widefat wpff-question-input"
-			/>
-
-			<p><strong><?php esc_html_e( 'A:', 'wpff-faq' ); ?></strong></p>
+			<p class="wpff-qa-label"><?php esc_html_e( 'Question', 'wpff-faq' ); ?></p>
+		<input
+		type="text"
+		name="wpff_qa[<?php echo esc_attr( $index ); ?>][question]"
+		value="<?php echo esc_attr( $q ); ?>"
+		placeholder="<?php esc_attr_e( 'Enter question…', 'wpff-faq' ); ?>"
+		class="widefat wpff-question-input"
+		/>
+		<p class="wpff-qa-label answer"><?php esc_html_e( 'Answer', 'wpff-faq' ); ?></p>
 
 			<?php
 			wp_editor(
@@ -191,6 +191,7 @@ class WPFF_FAQ {
 			);
 			?>
 		</div>
+	</div>
 		<?php
 	}
 
@@ -336,8 +337,8 @@ class WPFF_FAQ {
 			return;
 		}
 
-		echo '<div class="wpff-faq-tab">';
-		echo '<div class="wpff-toggle-list">';
+		echo '<div class="wpff-faq">';
+		echo '<div class="wpff-faq__list">';
 
 		foreach ( $pairs as $pair ) {
 			$question = ! empty( $pair['question'] ) ? $pair['question'] : '';
@@ -347,12 +348,12 @@ class WPFF_FAQ {
 				continue;
 			}
 			?>
-			<details class="wpff-item">
-				<summary>
-					<span class="wpff-toggle-icon"></span>
+			<details class="wpff-faq__item">
+				<summary class="wpff-faq__summary">
+					<svg class="wpff-faq__icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
 					<?php echo esc_html( $question ); ?>
 				</summary>
-				<div class="wpff-toggle-body">
+				<div class="wpff-faq__body">
 				<?php echo wp_kses_post( wpautop( $answer ) ); ?>
 				</div>
 			</details>
@@ -423,7 +424,7 @@ class WPFF_FAQ {
 	}
 
 	// -------------------------------------------------------------------------
-	// wp_kses: allow <details> / <summary>
+	// wp_kses: allow <details> / <summary class="wpff-faq__summary">
 	// -------------------------------------------------------------------------
 
 	public function allow_details_tags( array $tags, $context ): array {
