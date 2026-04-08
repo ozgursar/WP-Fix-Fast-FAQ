@@ -1,0 +1,69 @@
+/* ==========================================================================
+   WPFF FAQ — Admin styles
+   ========================================================================== */
+
+#wpff-faq-repeater {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  margin-top: 0.5rem;
+}
+
+/* Single Q&A row */
+.wpff-qa-row {
+  background: #f9f9f9;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  padding: 1rem 1.25rem 1.25rem;
+  position: relative;
+}
+
+/* Row header: label + remove button */
+.wpff-qa-row-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+
+.wpff-qa-row-header strong {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #666;
+}
+
+.wpff-remove-row {
+  color: #b32d2e !important;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.wpff-remove-row:hover {
+  color: #8a1e1e !important;
+  text-decoration: underline;
+}
+
+/* Question input */
+.wpff-question-input {
+  margin-bottom: 0.75rem !important;
+}
+
+/* Answer label */
+.wpff-qa-row > p {
+  margin: 0 0 0.35rem;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #666;
+}
+
+/* Add button */
+#wpff-add-row {
+  margin-top: 0.75rem;
+}
+
+/* Drag handle hint (future-proof) */
+.wpff-qa-row:hover {
+  border-color: #999;
+}
