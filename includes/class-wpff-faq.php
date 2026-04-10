@@ -16,6 +16,9 @@ class WPFF_FAQ {
 	/** @var WPFF_FAQ|null */
 	private static $instance = null;
 
+	/** @var array<int, array> Pairs collected by shortcodes during this request, keyed by FAQ post ID. */
+	private array $shortcode_schema_pairs = array();
+
 	public static function get_instance(): self {
 		if ( null === self::$instance ) {
 			self::$instance = new self();
@@ -66,6 +69,7 @@ class WPFF_FAQ {
 
 		// Shortcode
 		add_shortcode( 'wpff_faq', array( $this, 'render_shortcode' ) );
+		add_action( 'wp_footer', array( $this, 'output_shortcode_faq_schema' ) );
 
 		// Shortcode meta box
 		add_action( 'add_meta_boxes', array( $this, 'add_shortcode_meta_box' ) );
@@ -397,6 +401,11 @@ class WPFF_FAQ {
 			WPFF_FAQ_VERSION
 		);
 
+		// Accumulate for merged schema output in wp_footer (keyed by ID deduplicates same shortcode used twice).
+		if ( ! isset( $this->shortcode_schema_pairs[ $id ] ) ) {
+			$this->shortcode_schema_pairs[ $id ] = $pairs;
+		}
+
 		return $this->render_faq_html( $pairs );
 	}
 
@@ -456,6 +465,21 @@ class WPFF_FAQ {
 			return;
 		}
 
+		$this->print_faq_schema_json( $pairs );
+	}
+
+	public function output_shortcode_faq_schema(): void {
+		if ( empty( $this->shortcode_schema_pairs ) ) {
+			return;
+		}
+
+		// Flatten all collected FAQ pairs from every shortcode on the page into one list.
+		$all_pairs = array_merge( ...array_values( $this->shortcode_schema_pairs ) );
+
+		$this->print_faq_schema_json( $all_pairs );
+	}
+
+	private function print_faq_schema_json( array $pairs ): void {
 		$entities = array();
 		foreach ( $pairs as $pair ) {
 			$question = ! empty( $pair['question'] ) ? trim( $pair['question'] ) : '';
