@@ -63,6 +63,12 @@ class WPFF_FAQ {
 
 		// Ajax: render a new Q&A row with a real wp_editor() instance
 		add_action( 'wp_ajax_wpff_faq_new_row', array( $this, 'ajax_new_row' ) );
+
+		// Shortcode
+		add_shortcode( 'wpff_faq', array( $this, 'render_shortcode' ) );
+
+		// Shortcode meta box
+		add_action( 'add_meta_boxes', array( $this, 'add_shortcode_meta_box' ) );
 	}
 
 	// -------------------------------------------------------------------------
@@ -243,6 +249,7 @@ class WPFF_FAQ {
 			$new[ $key ] = $label;
 			if ( 'title' === $key ) {
 				$new['question_count'] = __( 'Questions', 'wpff-faq' );
+				$new['shortcode']      = __( 'Shortcode', 'wpff-faq' );
 			}
 		}
 		return $new;
@@ -252,6 +259,10 @@ class WPFF_FAQ {
 		if ( 'question_count' === $column ) {
 			$pairs = get_post_meta( $post_id, '_wpff_qa_pairs', true );
 			echo is_array( $pairs ) ? count( $pairs ) : 0;
+		}
+
+		if ( 'shortcode' === $column ) {
+			echo '<code style="user-select:all">[wpff_faq id="' . esc_attr( $post_id ) . '"]</code>';
 		}
 	}
 
@@ -337,8 +348,11 @@ class WPFF_FAQ {
 			return;
 		}
 
-		echo '<div class="wpff-faq">';
-		echo '<div class="wpff-faq__list">';
+		echo $this->render_faq_html( $pairs ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	}
+
+	private function render_faq_html( array $pairs ): string {
+		$html = '<div class="wpff-faq"><div class="wpff-faq__list">';
 
 		foreach ( $pairs as $pair ) {
 			$question = ! empty( $pair['question'] ) ? $pair['question'] : '';
@@ -347,21 +361,74 @@ class WPFF_FAQ {
 			if ( '' === $question ) {
 				continue;
 			}
-			?>
-			<details class="wpff-faq__item">
-				<summary class="wpff-faq__summary">
-					<svg class="wpff-faq__icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
-					<?php echo esc_html( $question ); ?>
-				</summary>
-				<div class="wpff-faq__body">
-				<?php echo wp_kses_post( wpautop( $answer ) ); ?>
-				</div>
-			</details>
-			<?php
+
+			$html .= '<details class="wpff-faq__item">';
+			$html .= '<summary class="wpff-faq__summary">';
+			$html .= '<svg class="wpff-faq__icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+			$html .= esc_html( $question );
+			$html .= '</summary>';
+			$html .= '<div class="wpff-faq__body">' . wp_kses_post( wpautop( $answer ) ) . '</div>';
+			$html .= '</details>';
 		}
 
-		echo '</div>';
-		echo '</div>';
+		$html .= '</div></div>';
+
+		return $html;
+	}
+
+	public function render_shortcode( $atts ): string {
+		$atts = shortcode_atts( array( 'id' => 0 ), $atts, 'wpff_faq' );
+		$id   = absint( $atts['id'] );
+
+		if ( ! $id ) {
+			return '';
+		}
+
+		$pairs = get_post_meta( $id, '_wpff_qa_pairs', true );
+
+		if ( empty( $pairs ) || ! is_array( $pairs ) ) {
+			return '';
+		}
+
+		wp_enqueue_style(
+			'wpff-faq',
+			WPFF_FAQ_URL . 'assets/css/wpff-faq.css',
+			array(),
+			WPFF_FAQ_VERSION
+		);
+
+		return $this->render_faq_html( $pairs );
+	}
+
+	public function add_shortcode_meta_box(): void {
+		add_meta_box(
+			'wpff_faq_shortcode',
+			__( 'Shortcode', 'wpff-faq' ),
+			array( $this, 'render_shortcode_meta_box' ),
+			'wpff_faq',
+			'side',
+			'default'
+		);
+	}
+
+	public function render_shortcode_meta_box( WP_Post $post ): void {
+		$shortcode = '[wpff_faq id="' . $post->ID . '"]';
+		?>
+		<p style="margin:0 0 8px;"><?php esc_html_e( 'Use this shortcode to embed the FAQ anywhere:', 'wpff-faq' ); ?></p>
+		<input
+			type="text"
+			readonly
+			value="<?php echo esc_attr( $shortcode ); ?>"
+			id="wpff-shortcode-input"
+			style="width:100%;font-family:monospace;"
+		/>
+		<button
+			type="button"
+			style="margin-top:8px;"
+			class="button button-secondary"
+			onclick="(function(btn){var inp=document.getElementById('wpff-shortcode-input');inp.select();inp.setSelectionRange(0,99999);navigator.clipboard&&navigator.clipboard.writeText(inp.value).then(function(){btn.textContent='<?php echo esc_js( __( 'Copied!', 'wpff-faq' ) ); ?>';setTimeout(function(){btn.textContent='<?php echo esc_js( __( 'Copy', 'wpff-faq' ) ); ?>';},2000)});})(this)"
+		><?php esc_html_e( 'Copy', 'wpff-faq' ); ?></button>
+		<?php
 	}
 
 	// -------------------------------------------------------------------------
