@@ -1,0 +1,138 @@
+# Copyright (C) 2026 WP Fix Fast
+# This file is distributed under the same license as the WP Fix Fast Tiny FAQ plugin.
+msgid ""
+msgstr ""
+"Project-Id-Version: WP Fix Fast Tiny FAQ 1.0.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/wpff-faq\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"POT-Creation-Date: 2026-04-10T10:22:00+00:00\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"X-Generator: WP-CLI 2.11.0\n"
+"X-Domain: wpff-faq\n"
+
+#. Plugin Name of the plugin
+#: wpff-faq.php
+msgid "WP Fix Fast Tiny FAQ"
+msgstr ""
+
+#. Description of the plugin
+#: wpff-faq.php
+msgid "A simple but performance and SEO oriented FAQ plugin that easily integrates with WooCommerce products, Gutenberg blocks. Can be added via shortcode. Generates auto JSON-LD schema."
+msgstr ""
+
+#. Author of the plugin
+#: wpff-faq.php
+msgid "WP Fix Fast"
+msgstr ""
+
+#: includes/class-wpff-faq.php:91
+#: includes/class-wpff-faq.php:101
+msgid "FAQs"
+msgstr ""
+
+#: includes/class-wpff-faq.php:92
+#: includes/class-wpff-faq.php:305
+#: includes/class-wpff-faq.php:341
+#: blocks/wpff-faq/editor.js:13
+msgid "FAQ"
+msgstr ""
+
+#: includes/class-wpff-faq.php:93
+#: includes/class-wpff-faq.php:94
+msgid "Add New FAQ"
+msgstr ""
+
+#: includes/class-wpff-faq.php:95
+msgid "Edit FAQ"
+msgstr ""
+
+#: includes/class-wpff-faq.php:96
+msgid "New FAQ"
+msgstr ""
+
+#: includes/class-wpff-faq.php:97
+msgid "View FAQ"
+msgstr ""
+
+#: includes/class-wpff-faq.php:98
+msgid "Search FAQs"
+msgstr ""
+
+#: includes/class-wpff-faq.php:99
+msgid "No FAQs found"
+msgstr ""
+
+#: includes/class-wpff-faq.php:100
+msgid "No FAQs in trash"
+msgstr ""
+
+#: includes/class-wpff-faq.php:125
+msgid "Questions & Answers"
+msgstr ""
+
+#: includes/class-wpff-faq.php:156
+msgid "+ Add Question"
+msgstr ""
+
+#: includes/class-wpff-faq.php:171
+msgid "Remove"
+msgstr ""
+
+#: includes/class-wpff-faq.php:175
+msgid "Question"
+msgstr ""
+
+#: includes/class-wpff-faq.php:180
+msgid "Enter question…"
+msgstr ""
+
+#: includes/class-wpff-faq.php:183
+msgid "Answer"
+msgstr ""
+
+#: includes/class-wpff-faq.php:259
+msgid "Questions"
+msgstr ""
+
+#: includes/class-wpff-faq.php:260
+#: includes/class-wpff-faq.php:505
+msgid "Shortcode"
+msgstr ""
+
+#: includes/class-wpff-faq.php:294
+#: blocks/wpff-faq/editor.js:10
+msgid "— Select FAQ —"
+msgstr ""
+
+#: includes/class-wpff-faq.php:308
+msgid "Select a FAQ set to display in the FAQ tab on this product page."
+msgstr ""
+
+#: includes/class-wpff-faq.php:516
+msgid "Use this shortcode to embed the FAQ anywhere:"
+msgstr ""
+
+#: includes/class-wpff-faq.php:528
+msgid "Copied!"
+msgstr ""
+
+#: includes/class-wpff-faq.php:528
+#: includes/class-wpff-faq.php:529
+msgid "Copy"
+msgstr ""
+
+#: includes/class-wpff-faq.php:704
+msgid "Remove this question?"
+msgstr ""
+
+#: blocks/wpff-faq/editor.js:34
+msgid "FAQ Block"
+msgstr ""
+
+#: blocks/wpff-faq/editor.js:45
+msgid "Rendered on the frontend: "
+msgstr ""
