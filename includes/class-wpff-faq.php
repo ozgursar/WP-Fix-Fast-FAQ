@@ -67,6 +67,10 @@ class WPFF_FAQ {
 		// Ajax: render a new Q&A row with a real wp_editor() instance
 		add_action( 'wp_ajax_wpff_faq_new_row', array( $this, 'ajax_new_row' ) );
 
+		// Gutenberg block
+		add_action( 'init', array( $this, 'register_block' ) );
+		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_block_editor_assets' ) );
+
 		// Shortcode
 		add_shortcode( 'wpff_faq', array( $this, 'render_shortcode' ) );
 		add_action( 'wp_footer', array( $this, 'output_shortcode_faq_schema' ) );
@@ -379,6 +383,92 @@ class WPFF_FAQ {
 
 		return $html;
 	}
+
+	// -------------------------------------------------------------------------
+	// Gutenberg block
+	// -------------------------------------------------------------------------
+
+	public function register_block(): void {
+		register_block_type(
+			'wpff-faq/faq',
+			array(
+				'render_callback' => array( $this, 'render_block' ),
+				'attributes'      => array(
+					'faqId' => array(
+						'type'    => 'integer',
+						'default' => 0,
+					),
+				),
+			)
+		);
+	}
+
+	public function enqueue_block_editor_assets(): void {
+		$faq_posts = get_posts(
+			array(
+				'post_type'      => 'wpff_faq',
+				'posts_per_page' => -1,
+				'post_status'    => 'publish',
+				'orderby'        => 'title',
+				'order'          => 'ASC',
+			)
+		);
+
+		$options = array();
+		foreach ( $faq_posts as $faq ) {
+			$count     = get_post_meta( $faq->ID, '_wpff_qa_pairs', true );
+			$count     = is_array( $count ) ? count( $count ) : 0;
+			$options[] = array(
+				'value' => $faq->ID,
+				'label' => $faq->post_title . ' (' . $count . ' Q)',
+			);
+		}
+
+		wp_enqueue_script(
+			'wpff-faq-block-editor',
+			WPFF_FAQ_URL . 'blocks/wpff-faq/editor.js',
+			array( 'wp-blocks', 'wp-element', 'wp-components', 'wp-block-editor', 'wp-i18n' ),
+			WPFF_FAQ_VERSION,
+			true
+		);
+
+		wp_localize_script(
+			'wpff-faq-block-editor',
+			'wpffFaqBlock',
+			array( 'faqs' => $options )
+		);
+	}
+
+	public function render_block( array $attributes ): string {
+		$id = isset( $attributes['faqId'] ) ? absint( $attributes['faqId'] ) : 0;
+
+		if ( ! $id ) {
+			return '';
+		}
+
+		$pairs = get_post_meta( $id, '_wpff_qa_pairs', true );
+
+		if ( empty( $pairs ) || ! is_array( $pairs ) ) {
+			return '';
+		}
+
+		wp_enqueue_style(
+			'wpff-faq',
+			WPFF_FAQ_URL . 'assets/css/wpff-faq.css',
+			array(),
+			WPFF_FAQ_VERSION
+		);
+
+		if ( ! isset( $this->shortcode_schema_pairs[ $id ] ) ) {
+			$this->shortcode_schema_pairs[ $id ] = $pairs;
+		}
+
+		return $this->render_faq_html( $pairs );
+	}
+
+	// -------------------------------------------------------------------------
+	// Shortcode
+	// -------------------------------------------------------------------------
 
 	public function render_shortcode( $atts ): string {
 		$atts = shortcode_atts( array( 'id' => 0 ), $atts, 'wpff_faq' );
