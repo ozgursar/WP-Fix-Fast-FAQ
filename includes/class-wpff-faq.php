@@ -47,21 +47,17 @@ class WPFF_FAQ {
 		add_filter( 'manage_wpff_faq_posts_columns', array( $this, 'faq_admin_columns' ) );
 		add_action( 'manage_wpff_faq_posts_custom_column', array( $this, 'faq_admin_column_content' ), 10, 2 );
 
-		// WooCommerce: product field
-		add_action( 'woocommerce_product_options_general_product_data', array( $this, 'add_product_faq_field' ) );
-		add_action( 'woocommerce_process_product_meta', array( $this, 'save_product_faq_field' ) );
-
-		// WooCommerce: product tab
-		add_filter( 'woocommerce_product_tabs', array( $this, 'register_faq_tab' ) );
-
-		// Schema
-		add_action( 'wp_head', array( $this, 'output_faq_schema' ) );
+		// WooCommerce-dependent hooks — only register when WooCommerce is active
+		if ( class_exists( 'WooCommerce' ) ) {
+			add_action( 'woocommerce_product_options_general_product_data', array( $this, 'add_product_faq_field' ) );
+			add_action( 'woocommerce_process_product_meta', array( $this, 'save_product_faq_field' ) );
+			add_filter( 'woocommerce_product_tabs', array( $this, 'register_faq_tab' ) );
+			add_action( 'wp_head', array( $this, 'output_faq_schema' ) );
+			add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_frontend_assets' ) );
+		}
 
 		// wp_kses: allow <details> / <summary class="wpff-faq__summary">
 		add_filter( 'wp_kses_allowed_html', array( $this, 'allow_details_tags' ), 10, 2 );
-
-		// Assets
-		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_frontend_assets' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_admin_assets' ) );
 
 		// Ajax: render a new Q&A row with a real wp_editor() instance
