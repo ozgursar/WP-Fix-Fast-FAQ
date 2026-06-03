@@ -73,6 +73,9 @@ class WPFF_FAQ {
 
 		// Shortcode meta box
 		add_action( 'add_meta_boxes', array( $this, 'add_shortcode_meta_box' ) );
+
+		// Display Options meta box
+		add_action( 'add_meta_boxes', array( $this, 'add_display_options_meta_box' ) );
 	}
 
 	// -------------------------------------------------------------------------
@@ -241,6 +244,9 @@ class WPFF_FAQ {
 		}
 
 		update_post_meta( $post_id, '_wpff_qa_pairs', $clean );
+
+		$display_title = isset( $_POST['wpff_display_title'] ) ? '1' : '0';
+		update_post_meta( $post_id, '_wpff_display_title', $display_title );
 	}
 
 	// -------------------------------------------------------------------------
@@ -352,11 +358,18 @@ class WPFF_FAQ {
 			return;
 		}
 
-		echo $this->render_faq_html( $pairs ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		$title = $this->get_faq_title( (int) $faq_id );
+		echo $this->render_faq_html( $pairs, $title ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 	}
 
-	private function render_faq_html( array $pairs ): string {
-		$html = '<div class="wpff-faq"><div class="wpff-faq__list">';
+	private function render_faq_html( array $pairs, string $title = '' ): string {
+		$html = '<div class="wpff-faq">';
+
+		if ( '' !== $title ) {
+			$html .= '<h3 class="wpff-faq__title">' . esc_html( $title ) . '</h3>';
+		}
+
+		$html .= '<div class="wpff-faq__list">';
 
 		foreach ( $pairs as $pair ) {
 			$question = ! empty( $pair['question'] ) ? $pair['question'] : '';
@@ -459,7 +472,8 @@ class WPFF_FAQ {
 			$this->shortcode_schema_pairs[ $id ] = $pairs;
 		}
 
-		return $this->render_faq_html( $pairs );
+		$title = $this->get_faq_title( $id );
+		return $this->render_faq_html( $pairs, $title );
 	}
 
 	// -------------------------------------------------------------------------
@@ -492,7 +506,8 @@ class WPFF_FAQ {
 			$this->shortcode_schema_pairs[ $id ] = $pairs;
 		}
 
-		return $this->render_faq_html( $pairs );
+		$title = $this->get_faq_title( $id );
+		return $this->render_faq_html( $pairs, $title );
 	}
 
 	public function add_shortcode_meta_box(): void {
@@ -524,6 +539,49 @@ class WPFF_FAQ {
 			onclick="(function(btn){var inp=document.getElementById('wpff-shortcode-input');inp.select();inp.setSelectionRange(0,99999);navigator.clipboard&&navigator.clipboard.writeText(inp.value).then(function(){btn.textContent='<?php echo esc_js( __( 'Copied!', 'wpff-faq' ) ); ?>';setTimeout(function(){btn.textContent='<?php echo esc_js( __( 'Copy', 'wpff-faq' ) ); ?>';},2000)});})(this)"
 		><?php esc_html_e( 'Copy', 'wpff-faq' ); ?></button>
 		<?php
+	}
+
+	// -------------------------------------------------------------------------
+	// Display Options meta box
+	// -------------------------------------------------------------------------
+
+	public function add_display_options_meta_box(): void {
+		add_meta_box(
+			'wpff_faq_display_options',
+			__( 'Display Options', 'wpff-faq' ),
+			array( $this, 'render_display_options_meta_box' ),
+			'wpff_faq',
+			'side',
+			'low'
+		);
+	}
+
+	public function render_display_options_meta_box( WP_Post $post ): void {
+		$value   = get_post_meta( $post->ID, '_wpff_display_title', true );
+		$checked = ( '' === $value ) || ( '1' === $value );
+		?>
+		<label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+			<input
+				type="checkbox"
+				name="wpff_display_title"
+				value="1"
+				<?php checked( $checked ); ?>
+			/>
+			<?php esc_html_e( 'Display title', 'wpff-faq' ); ?>
+		</label>
+		<?php
+	}
+
+	private function get_faq_title( int $faq_id ): string {
+		$value = get_post_meta( $faq_id, '_wpff_display_title', true );
+		$show  = ( '' === $value ) || ( '1' === $value );
+
+		if ( ! $show ) {
+			return '';
+		}
+
+		$post = get_post( $faq_id );
+		return ( $post instanceof WP_Post ) ? $post->post_title : '';
 	}
 
 	// -------------------------------------------------------------------------
