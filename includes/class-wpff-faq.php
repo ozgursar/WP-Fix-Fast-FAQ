@@ -76,6 +76,9 @@ class WPFF_FAQ {
 
 		// Display Options meta box
 		add_action( 'add_meta_boxes', array( $this, 'add_display_options_meta_box' ) );
+
+		// CSV import
+		add_action( 'admin_menu', array( $this, 'add_import_menu' ) );
 	}
 
 	// -------------------------------------------------------------------------
@@ -226,13 +229,25 @@ class WPFF_FAQ {
 		}
 
 		$raw_pairs = isset( $_POST['wpff_qa'] ) ? $_POST['wpff_qa'] : array();
-		$clean     = array();
+		$clean     = $this->sanitize_qa_pairs( $raw_pairs );
+
+		update_post_meta( $post_id, '_wpff_qa_pairs', $clean );
+
+		$display_title = isset( $_POST['wpff_display_title'] ) ? '1' : '0';
+		update_post_meta( $post_id, '_wpff_display_title', $display_title );
+	}
+
+	/**
+	 * Sanitize a raw array of question/answer pairs, dropping entirely empty rows.
+	 * Shared by the meta box save handler and the CSV importer.
+	 */
+	private function sanitize_qa_pairs( array $raw_pairs ): array {
+		$clean = array();
 
 		foreach ( $raw_pairs as $pair ) {
 			$question = isset( $pair['question'] ) ? sanitize_text_field( $pair['question'] ) : '';
 			$answer   = isset( $pair['answer'] ) ? wp_kses_post( $pair['answer'] ) : '';
 
-			// Skip entirely empty rows
 			if ( '' === $question && '' === $answer ) {
 				continue;
 			}
@@ -243,10 +258,7 @@ class WPFF_FAQ {
 			);
 		}
 
-		update_post_meta( $post_id, '_wpff_qa_pairs', $clean );
-
-		$display_title = isset( $_POST['wpff_display_title'] ) ? '1' : '0';
-		update_post_meta( $post_id, '_wpff_display_title', $display_title );
+		return $clean;
 	}
 
 	// -------------------------------------------------------------------------
@@ -758,5 +770,313 @@ class WPFF_FAQ {
 				'confirmRemove' => __( 'Remove this question?', 'wpff-faq' ),
 			)
 		);
+	}
+
+	// -------------------------------------------------------------------------
+	// CSV import
+	// -------------------------------------------------------------------------
+
+	public function add_import_menu(): void {
+		$hook = add_submenu_page(
+			'edit.php?post_type=wpff_faq',
+			__( 'Import FAQs from CSV', 'wpff-faq' ),
+			__( 'Import CSV', 'wpff-faq' ),
+			'manage_options',
+			'wpff-faq-import',
+			array( $this, 'render_import_page' )
+		);
+
+		if ( $hook ) {
+			add_action( "load-{$hook}", array( $this, 'handle_import_submission' ) );
+		}
+	}
+
+	/**
+	 * Handles the uploaded CSV on submit, then redirects back to the import page
+	 * (Post/Redirect/Get) with the result stashed in a short-lived transient.
+	 */
+	public function handle_import_submission(): void {
+		if ( ! isset( $_POST['wpff_faq_import_nonce'] ) ) {
+			return;
+		}
+
+		$nonce = sanitize_text_field( wp_unslash( $_POST['wpff_faq_import_nonce'] ) );
+		if ( ! wp_verify_nonce( $nonce, 'wpff_faq_import' ) ) {
+			wp_die( esc_html__( 'Security check failed. Please try again.', 'wpff-faq' ) );
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do this.', 'wpff-faq' ) );
+		}
+
+		if ( empty( $_FILES['wpff_faq_csv']['tmp_name'] ) || UPLOAD_ERR_OK !== $_FILES['wpff_faq_csv']['error'] ) {
+			$this->redirect_with_import_notice( array( 'error' => __( 'Please choose a CSV file to upload.', 'wpff-faq' ) ) );
+		}
+
+		$tmp_name = $_FILES['wpff_faq_csv']['tmp_name'];
+		$filename = sanitize_file_name( $_FILES['wpff_faq_csv']['name'] );
+		$ext      = strtolower( pathinfo( $filename, PATHINFO_EXTENSION ) );
+
+		if ( 'csv' !== $ext || ! is_uploaded_file( $tmp_name ) ) {
+			$this->redirect_with_import_notice( array( 'error' => __( 'Please upload a valid .csv file.', 'wpff-faq' ) ) );
+		}
+
+		$duplicate_mode = 'skip';
+		if ( isset( $_POST['wpff_faq_duplicate_mode'] ) && 'update' === $_POST['wpff_faq_duplicate_mode'] ) {
+			$duplicate_mode = 'update';
+		}
+
+		$result = $this->import_csv_file( $tmp_name, $duplicate_mode );
+		$this->redirect_with_import_notice( $result );
+	}
+
+	private function redirect_with_import_notice( array $data ): void {
+		set_transient( 'wpff_faq_import_notice_' . get_current_user_id(), $data, MINUTE_IN_SECONDS );
+		wp_safe_redirect( admin_url( 'edit.php?post_type=wpff_faq&page=wpff-faq-import' ) );
+		exit;
+	}
+
+	/**
+	 * Parses the uploaded CSV, groups rows by Title, and creates/updates FAQ posts.
+	 * Rows sharing a Title become one FAQ's Q&A pairs. If a FAQ with a matching
+	 * title already exists, the new pairs are merged into it instead of creating
+	 * a duplicate post. $duplicate_mode controls what happens when an incoming
+	 * question (matched case-insensitively) already exists for that title:
+	 * 'skip' leaves the stored answer untouched, 'update' overwrites it.
+	 */
+	private function import_csv_file( string $path, string $duplicate_mode = 'skip' ): array {
+		$handle = fopen( $path, 'r' );
+		if ( false === $handle ) {
+			return array( 'error' => __( 'Could not read the uploaded file.', 'wpff-faq' ) );
+		}
+
+		$header = fgetcsv( $handle );
+		if ( false === $header ) {
+			fclose( $handle );
+			return array( 'error' => __( 'The CSV file appears to be empty.', 'wpff-faq' ) );
+		}
+
+		// Strip a UTF-8 BOM from the first header cell if present (either the raw BOM
+		// bytes, or the "ï»¿" mojibake produced when a BOM'd file gets misread as Latin-1),
+		// then normalize.
+		$header[0] = str_replace( array( "\xEF\xBB\xBF", "\xC3\xAF\xC2\xBB\xC2\xBF" ), '', $header[0] );
+		$header    = array_map(
+			static function ( $cell ) {
+				return strtolower( trim( $cell ) );
+			},
+			$header
+		);
+
+		$title_idx    = array_search( 'title', $header, true );
+		$question_idx = array_search( 'question', $header, true );
+		$answer_idx   = array_search( 'answer', $header, true );
+
+		if ( false === $title_idx || false === $question_idx || false === $answer_idx ) {
+			fclose( $handle );
+			return array( 'error' => __( 'The CSV must have "Title", "Question" and "Answer" columns.', 'wpff-faq' ) );
+		}
+
+		$groups       = array();
+		$skipped_rows = 0;
+
+		while ( false !== ( $row = fgetcsv( $handle ) ) ) {
+			$title    = isset( $row[ $title_idx ] ) ? trim( $row[ $title_idx ] ) : '';
+			$question = isset( $row[ $question_idx ] ) ? trim( $row[ $question_idx ] ) : '';
+			$answer   = isset( $row[ $answer_idx ] ) ? trim( $row[ $answer_idx ] ) : '';
+
+			if ( '' === $title || ( '' === $question && '' === $answer ) ) {
+				++$skipped_rows;
+				continue;
+			}
+
+			$groups[ $title ][] = array(
+				'question' => $question,
+				'answer'   => $answer,
+			);
+		}
+
+		fclose( $handle );
+
+		if ( empty( $groups ) ) {
+			return array( 'error' => __( 'No valid rows were found in the CSV.', 'wpff-faq' ) );
+		}
+
+		$created            = 0;
+		$updated            = 0;
+		$imported_rows      = 0;
+		$duplicates_skipped = 0;
+		$duplicates_updated = 0;
+
+		foreach ( $groups as $title => $raw_pairs ) {
+			$clean_pairs = $this->sanitize_qa_pairs( $raw_pairs );
+			if ( empty( $clean_pairs ) ) {
+				continue;
+			}
+
+			$existing       = $this->find_faq_by_title( $title );
+			$existing_pairs = array();
+
+			if ( $existing instanceof WP_Post ) {
+				$existing_pairs = get_post_meta( $existing->ID, '_wpff_qa_pairs', true );
+				if ( ! is_array( $existing_pairs ) ) {
+					$existing_pairs = array();
+				}
+			}
+
+			$merge               = $this->merge_qa_pairs( $existing_pairs, $clean_pairs, $duplicate_mode );
+			$duplicates_skipped += $merge['duplicates_skipped'];
+			$duplicates_updated += $merge['duplicates_updated'];
+			$new_rows            = count( $merge['pairs'] ) - count( $existing_pairs );
+			$imported_rows      += $new_rows;
+
+			$changed = ( $new_rows > 0 ) || ( $merge['duplicates_updated'] > 0 );
+			if ( ! $changed ) {
+				continue;
+			}
+
+			if ( $existing instanceof WP_Post ) {
+				update_post_meta( $existing->ID, '_wpff_qa_pairs', $merge['pairs'] );
+				++$updated;
+				continue;
+			}
+
+			$post_id = wp_insert_post(
+				array(
+					'post_type'   => 'wpff_faq',
+					'post_title'  => $title,
+					'post_status' => 'publish',
+				),
+				true
+			);
+
+			if ( is_wp_error( $post_id ) ) {
+				continue;
+			}
+
+			update_post_meta( $post_id, '_wpff_qa_pairs', $merge['pairs'] );
+			update_post_meta( $post_id, '_wpff_display_title', '1' );
+			++$created;
+		}
+
+		return array(
+			'created'            => $created,
+			'updated'            => $updated,
+			'imported_rows'      => $imported_rows,
+			'skipped_rows'       => $skipped_rows,
+			'duplicates_skipped' => $duplicates_skipped,
+			'duplicates_updated' => $duplicates_updated,
+		);
+	}
+
+	/**
+	 * Merges incoming Q&A pairs into an existing set, using a case-insensitive,
+	 * trimmed match on the question text to detect duplicates. In 'skip' mode a
+	 * duplicate's stored answer is left untouched; in 'update' mode it's overwritten.
+	 */
+	private function merge_qa_pairs( array $existing_pairs, array $new_pairs, string $mode ): array {
+		$merged             = $existing_pairs;
+		$duplicates_skipped = 0;
+		$duplicates_updated = 0;
+
+		foreach ( $new_pairs as $new_pair ) {
+			$match_index = null;
+
+			foreach ( $merged as $index => $pair ) {
+				if ( 0 === strcasecmp( trim( $pair['question'] ), trim( $new_pair['question'] ) ) ) {
+					$match_index = $index;
+					break;
+				}
+			}
+
+			if ( null === $match_index ) {
+				$merged[] = $new_pair;
+				continue;
+			}
+
+			if ( 'update' === $mode ) {
+				$merged[ $match_index ]['answer'] = $new_pair['answer'];
+				++$duplicates_updated;
+			} else {
+				++$duplicates_skipped;
+			}
+		}
+
+		return array(
+			'pairs'              => $merged,
+			'duplicates_skipped' => $duplicates_skipped,
+			'duplicates_updated' => $duplicates_updated,
+		);
+	}
+
+	private function find_faq_by_title( string $title ): ?WP_Post {
+		$query = new WP_Query(
+			array(
+				'post_type'           => 'wpff_faq',
+				'title'               => $title,
+				'post_status'         => array( 'publish', 'draft', 'pending', 'private', 'future' ),
+				'posts_per_page'      => 1,
+				'no_found_rows'       => true,
+				'ignore_sticky_posts' => true,
+			)
+		);
+
+		return $query->have_posts() ? $query->posts[0] : null;
+	}
+
+	public function render_import_page(): void {
+		$transient_key = 'wpff_faq_import_notice_' . get_current_user_id();
+		$notice        = get_transient( $transient_key );
+		if ( $notice ) {
+			delete_transient( $transient_key );
+		}
+		?>
+		<div class="wrap">
+			<h1><?php esc_html_e( 'Import FAQs from CSV', 'wpff-faq' ); ?></h1>
+
+			<?php if ( $notice && ! empty( $notice['error'] ) ) : ?>
+				<div class="notice notice-error"><p><?php echo esc_html( $notice['error'] ); ?></p></div>
+			<?php elseif ( $notice ) : ?>
+				<div class="notice notice-success">
+					<p>
+						<?php
+						printf(
+							/* translators: 1: FAQs created, 2: FAQs updated, 3: new questions imported, 4: duplicate questions skipped, 5: duplicate answers updated, 6: rows skipped */
+							esc_html__( '%1$d FAQ(s) created, %2$d FAQ(s) updated, %3$d new question(s) imported, %4$d duplicate question(s) skipped, %5$d duplicate answer(s) updated, %6$d row(s) skipped.', 'wpff-faq' ),
+							(int) $notice['created'],
+							(int) $notice['updated'],
+							(int) $notice['imported_rows'],
+							(int) $notice['duplicates_skipped'],
+							(int) $notice['duplicates_updated'],
+							(int) $notice['skipped_rows']
+						);
+						?>
+					</p>
+				</div>
+			<?php endif; ?>
+
+			<p>
+				<?php esc_html_e( 'Upload a CSV file with "Title", "Question" and "Answer" columns. Rows sharing the same Title are grouped into a single FAQ. If a FAQ with a matching title already exists, the imported questions are merged into it.', 'wpff-faq' ); ?>
+			</p>
+
+			<form method="post" enctype="multipart/form-data">
+				<?php wp_nonce_field( 'wpff_faq_import', 'wpff_faq_import_nonce' ); ?>
+				<p>
+					<input type="file" name="wpff_faq_csv" accept=".csv" required />
+				</p>
+				<p>
+					<strong><?php esc_html_e( 'If a question already exists for a title:', 'wpff-faq' ); ?></strong><br />
+					<label style="margin-right:16px;">
+						<input type="radio" name="wpff_faq_duplicate_mode" value="skip" checked="checked" />
+						<?php esc_html_e( 'Skip it (keep the existing answer)', 'wpff-faq' ); ?>
+					</label>
+					<label>
+						<input type="radio" name="wpff_faq_duplicate_mode" value="update" />
+						<?php esc_html_e( 'Update its answer', 'wpff-faq' ); ?>
+					</label>
+				</p>
+				<?php submit_button( __( 'Upload & Import', 'wpff-faq' ) ); ?>
+			</form>
+		</div>
+		<?php
 	}
 }
