@@ -34,7 +34,7 @@
 }
 
 /* Item wrapper */
-details.wpff-faq__item {
+.wpff-faq__item {
   background: #fff;
   border: 1.5px solid #d8d8d4;
   border-radius: 4px;
@@ -50,13 +50,13 @@ details.wpff-faq__item[open] {
 }
 
 /* Summary row */
-details.wpff-faq__item .wpff-faq__summary {
+.wpff-faq__item .wpff-faq__summary {
   list-style: none;
   display: flex;
   align-items: center;
   gap: 0.85rem;
   padding: 1rem 1.25rem;
-  font-size: 1rem;
+  font-size: var(--wpff-faq-title-size, 1rem);
   font-weight: 500;
   cursor: pointer;
   user-select: none;
@@ -80,10 +80,20 @@ details.wpff-faq__item[open] .wpff-faq__icon {
 /* Answer body */
 .wpff-faq__body {
   padding: 0.85rem 1.25rem 1.1rem 3.4rem;
-  font-size: 0.95rem;
+  font-size: var(--wpff-faq-desc-size, 0.95rem);
   line-height: 1.65;
   color: #555;
   border-top: 1px solid #d8d8d4;
+}
+
+/* Flat view: answers always visible, question is not interactive */
+.wpff-faq__item--flat .wpff-faq__summary {
+  cursor: default;
+  user-select: text;
+}
+
+.wpff-faq__item--flat .wpff-faq__body {
+  padding-left: 1.25rem;
 }
 
 /* Inline content resets inside answer */

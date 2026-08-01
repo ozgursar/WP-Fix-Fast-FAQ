@@ -79,6 +79,9 @@ class WPFF_FAQ {
 
 		// CSV import
 		add_action( 'admin_menu', array( $this, 'add_import_menu' ) );
+
+		// Global display settings
+		add_action( 'admin_menu', array( $this, 'add_settings_menu' ) );
 	}
 
 	// -------------------------------------------------------------------------
@@ -235,6 +238,28 @@ class WPFF_FAQ {
 
 		$display_title = isset( $_POST['wpff_display_title'] ) ? '1' : '0';
 		update_post_meta( $post_id, '_wpff_display_title', $display_title );
+
+		update_post_meta( $post_id, '_wpff_title_font_size', $this->sanitize_font_size_field( 'wpff_title_font_size' ) );
+		update_post_meta( $post_id, '_wpff_description_font_size', $this->sanitize_font_size_field( 'wpff_description_font_size' ) );
+
+		$view_mode = isset( $_POST['wpff_view_mode'] ) ? sanitize_text_field( wp_unslash( $_POST['wpff_view_mode'] ) ) : '';
+		if ( ! in_array( $view_mode, array( 'accordion', 'flat' ), true ) ) {
+			$view_mode = '';
+		}
+		update_post_meta( $post_id, '_wpff_view_mode', $view_mode );
+	}
+
+	/**
+	 * Reads a per-item font size field from $_POST, clamping to 8-96px.
+	 * Returns '' (meaning "use global default") when the field was left blank.
+	 */
+	private function sanitize_font_size_field( string $field ): string {
+		if ( ! isset( $_POST[ $field ] ) || '' === $_POST[ $field ] ) {
+			return '';
+		}
+
+		$size = (int) $_POST[ $field ];
+		return (string) max( 8, min( 96, $size ) );
 	}
 
 	/**
@@ -371,11 +396,22 @@ class WPFF_FAQ {
 		}
 
 		$title = $this->get_faq_title( (int) $faq_id );
-		echo $this->render_faq_html( $pairs, $title ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		echo $this->render_faq_html( $pairs, $title, (int) $faq_id ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 	}
 
-	private function render_faq_html( array $pairs, string $title = '' ): string {
-		$html = '<div class="wpff-faq">';
+	private function render_faq_html( array $pairs, string $title = '', int $faq_id = 0 ): string {
+		$settings = $this->get_effective_display_settings( $faq_id );
+		$is_flat  = 'flat' === $settings['view_mode'];
+
+		$style = sprintf(
+			'--wpff-faq-title-size:%dpx;--wpff-faq-desc-size:%dpx;',
+			$settings['title_font_size'],
+			$settings['description_font_size']
+		);
+
+		$wrapper_class = 'wpff-faq' . ( $is_flat ? ' wpff-faq--flat' : '' );
+
+		$html = '<div class="' . esc_attr( $wrapper_class ) . '" style="' . esc_attr( $style ) . '">';
 
 		if ( '' !== $title ) {
 			$html .= '<h3 class="wpff-faq__title">' . esc_html( $title ) . '</h3>';
@@ -391,18 +427,73 @@ class WPFF_FAQ {
 				continue;
 			}
 
-			$html .= '<details class="wpff-faq__item">';
-			$html .= '<summary class="wpff-faq__summary">';
-			$html .= '<svg class="wpff-faq__icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
-			$html .= esc_html( $question );
-			$html .= '</summary>';
-			$html .= '<div class="wpff-faq__body">' . wp_kses_post( wpautop( $answer ) ) . '</div>';
-			$html .= '</details>';
+			$body = '<div class="wpff-faq__body">' . wp_kses_post( wpautop( $answer ) ) . '</div>';
+
+			if ( $is_flat ) {
+				$html .= '<div class="wpff-faq__item wpff-faq__item--flat">';
+				$html .= '<div class="wpff-faq__summary">' . esc_html( $question ) . '</div>';
+				$html .= $body;
+				$html .= '</div>';
+			} else {
+				$html .= '<details class="wpff-faq__item">';
+				$html .= '<summary class="wpff-faq__summary">';
+				$html .= '<svg class="wpff-faq__icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+				$html .= esc_html( $question );
+				$html .= '</summary>';
+				$html .= $body;
+				$html .= '</details>';
+			}
 		}
 
 		$html .= '</div></div>';
 
 		return $html;
+	}
+
+	/**
+	 * Global display defaults (font sizes + view mode), merged over hardcoded fallbacks.
+	 */
+	private function get_global_display_settings(): array {
+		$defaults = array(
+			'title_font_size'       => 16,
+			'description_font_size' => 15,
+			'view_mode'             => 'accordion',
+		);
+
+		$saved = get_option( 'wpff_faq_settings', array() );
+		if ( ! is_array( $saved ) ) {
+			$saved = array();
+		}
+
+		return wp_parse_args( $saved, $defaults );
+	}
+
+	/**
+	 * Global settings with any per-FAQ overrides (title/description font size, view mode) applied.
+	 */
+	private function get_effective_display_settings( int $faq_id ): array {
+		$settings = $this->get_global_display_settings();
+
+		if ( $faq_id <= 0 ) {
+			return $settings;
+		}
+
+		$title_size = get_post_meta( $faq_id, '_wpff_title_font_size', true );
+		if ( '' !== $title_size ) {
+			$settings['title_font_size'] = (int) $title_size;
+		}
+
+		$desc_size = get_post_meta( $faq_id, '_wpff_description_font_size', true );
+		if ( '' !== $desc_size ) {
+			$settings['description_font_size'] = (int) $desc_size;
+		}
+
+		$view_mode = get_post_meta( $faq_id, '_wpff_view_mode', true );
+		if ( in_array( $view_mode, array( 'accordion', 'flat' ), true ) ) {
+			$settings['view_mode'] = $view_mode;
+		}
+
+		return $settings;
 	}
 
 	// -------------------------------------------------------------------------
@@ -485,7 +576,7 @@ class WPFF_FAQ {
 		}
 
 		$title = $this->get_faq_title( $id );
-		return $this->render_faq_html( $pairs, $title );
+		return $this->render_faq_html( $pairs, $title, $id );
 	}
 
 	// -------------------------------------------------------------------------
@@ -519,7 +610,7 @@ class WPFF_FAQ {
 		}
 
 		$title = $this->get_faq_title( $id );
-		return $this->render_faq_html( $pairs, $title );
+		return $this->render_faq_html( $pairs, $title, $id );
 	}
 
 	public function add_shortcode_meta_box(): void {
@@ -571,6 +662,15 @@ class WPFF_FAQ {
 	public function render_display_options_meta_box( WP_Post $post ): void {
 		$value   = get_post_meta( $post->ID, '_wpff_display_title', true );
 		$checked = ( '' === $value ) || ( '1' === $value );
+
+		$title_size = get_post_meta( $post->ID, '_wpff_title_font_size', true );
+		$desc_size  = get_post_meta( $post->ID, '_wpff_description_font_size', true );
+		$view_mode  = get_post_meta( $post->ID, '_wpff_view_mode', true );
+
+		$global      = $this->get_global_display_settings();
+		$global_view = ( 'flat' === $global['view_mode'] )
+			? __( 'Flat', 'wpff-faq' )
+			: __( 'Accordion', 'wpff-faq' );
 		?>
 		<label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
 			<input
@@ -581,6 +681,43 @@ class WPFF_FAQ {
 			/>
 			<?php esc_html_e( 'Display title', 'wpff-faq' ); ?>
 		</label>
+
+		<hr style="margin:14px 0;" />
+
+		<p class="wpff-display-option-label"><?php esc_html_e( 'Question font size (px)', 'wpff-faq' ); ?></p>
+		<input
+			type="number"
+			min="8"
+			max="96"
+			name="wpff_title_font_size"
+			value="<?php echo esc_attr( $title_size ); ?>"
+			placeholder="<?php echo esc_attr( $global['title_font_size'] ); ?>"
+			class="small-text"
+		/>
+
+		<p class="wpff-display-option-label"><?php esc_html_e( 'Answer font size (px)', 'wpff-faq' ); ?></p>
+		<input
+			type="number"
+			min="8"
+			max="96"
+			name="wpff_description_font_size"
+			value="<?php echo esc_attr( $desc_size ); ?>"
+			placeholder="<?php echo esc_attr( $global['description_font_size'] ); ?>"
+			class="small-text"
+		/>
+		<p class="description" style="margin-top:4px;"><?php esc_html_e( 'Leave blank to use the global default.', 'wpff-faq' ); ?></p>
+
+		<p class="wpff-display-option-label"><?php esc_html_e( 'View', 'wpff-faq' ); ?></p>
+		<select name="wpff_view_mode" style="width:100%;">
+			<option value="" <?php selected( '', $view_mode ); ?>>
+				<?php
+				/* translators: %s: global default view label (Accordion/Flat) */
+				printf( esc_html__( 'Use global default (%s)', 'wpff-faq' ), esc_html( $global_view ) );
+				?>
+			</option>
+			<option value="accordion" <?php selected( 'accordion', $view_mode ); ?>><?php esc_html_e( 'Accordion (click to expand)', 'wpff-faq' ); ?></option>
+			<option value="flat" <?php selected( 'flat', $view_mode ); ?>><?php esc_html_e( 'Flat (always visible)', 'wpff-faq' ); ?></option>
+		</select>
 		<?php
 	}
 
@@ -879,7 +1016,12 @@ class WPFF_FAQ {
 		$groups       = array();
 		$skipped_rows = 0;
 
-		while ( false !== ( $row = fgetcsv( $handle ) ) ) {
+		while ( true ) {
+			$row = fgetcsv( $handle );
+			if ( false === $row ) {
+				break;
+			}
+
 			$title    = isset( $row[ $title_idx ] ) ? trim( $row[ $title_idx ] ) : '';
 			$question = isset( $row[ $question_idx ] ) ? trim( $row[ $question_idx ] ) : '';
 			$answer   = isset( $row[ $answer_idx ] ) ? trim( $row[ $answer_idx ] ) : '';
@@ -1075,6 +1217,127 @@ class WPFF_FAQ {
 					</label>
 				</p>
 				<?php submit_button( __( 'Upload & Import', 'wpff-faq' ) ); ?>
+			</form>
+		</div>
+		<?php
+	}
+
+	// -------------------------------------------------------------------------
+	// Global display settings
+	// -------------------------------------------------------------------------
+
+	public function add_settings_menu(): void {
+		$hook = add_submenu_page(
+			'edit.php?post_type=wpff_faq',
+			__( 'FAQ Settings', 'wpff-faq' ),
+			__( 'Settings', 'wpff-faq' ),
+			'manage_options',
+			'wpff-faq-settings',
+			array( $this, 'render_settings_page' )
+		);
+
+		if ( $hook ) {
+			add_action( "load-{$hook}", array( $this, 'handle_settings_submission' ) );
+		}
+	}
+
+	public function handle_settings_submission(): void {
+		if ( ! isset( $_POST['wpff_faq_settings_nonce'] ) ) {
+			return;
+		}
+
+		$nonce = sanitize_text_field( wp_unslash( $_POST['wpff_faq_settings_nonce'] ) );
+		if ( ! wp_verify_nonce( $nonce, 'wpff_faq_settings' ) ) {
+			wp_die( esc_html__( 'Security check failed. Please try again.', 'wpff-faq' ) );
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do this.', 'wpff-faq' ) );
+		}
+
+		$title_size = isset( $_POST['title_font_size'] ) ? (int) $_POST['title_font_size'] : 16;
+		$desc_size  = isset( $_POST['description_font_size'] ) ? (int) $_POST['description_font_size'] : 15;
+		$view_mode  = ( isset( $_POST['view_mode'] ) && 'flat' === $_POST['view_mode'] ) ? 'flat' : 'accordion';
+
+		$settings = array(
+			'title_font_size'       => max( 8, min( 96, $title_size ) ),
+			'description_font_size' => max( 8, min( 96, $desc_size ) ),
+			'view_mode'             => $view_mode,
+		);
+
+		update_option( 'wpff_faq_settings', $settings );
+
+		set_transient( 'wpff_faq_settings_notice_' . get_current_user_id(), true, MINUTE_IN_SECONDS );
+		wp_safe_redirect( admin_url( 'edit.php?post_type=wpff_faq&page=wpff-faq-settings' ) );
+		exit;
+	}
+
+	public function render_settings_page(): void {
+		$transient_key = 'wpff_faq_settings_notice_' . get_current_user_id();
+		$saved         = get_transient( $transient_key );
+		if ( $saved ) {
+			delete_transient( $transient_key );
+		}
+
+		$settings = $this->get_global_display_settings();
+		?>
+		<div class="wrap">
+			<h1><?php esc_html_e( 'FAQ Settings', 'wpff-faq' ); ?></h1>
+
+			<?php if ( $saved ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Settings saved.', 'wpff-faq' ); ?></p></div>
+			<?php endif; ?>
+
+			<p>
+				<?php esc_html_e( 'These are the default display settings used by every FAQ. Individual FAQs can override them from their own "Display Options" panel.', 'wpff-faq' ); ?>
+			</p>
+
+			<form method="post">
+				<?php wp_nonce_field( 'wpff_faq_settings', 'wpff_faq_settings_nonce' ); ?>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><label for="wpff-title-font-size"><?php esc_html_e( 'Question font size (px)', 'wpff-faq' ); ?></label></th>
+						<td>
+							<input
+								type="number"
+								min="8"
+								max="96"
+								id="wpff-title-font-size"
+								name="title_font_size"
+								value="<?php echo esc_attr( $settings['title_font_size'] ); ?>"
+								class="small-text"
+							/>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="wpff-desc-font-size"><?php esc_html_e( 'Answer font size (px)', 'wpff-faq' ); ?></label></th>
+						<td>
+							<input
+								type="number"
+								min="8"
+								max="96"
+								id="wpff-desc-font-size"
+								name="description_font_size"
+								value="<?php echo esc_attr( $settings['description_font_size'] ); ?>"
+								class="small-text"
+							/>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Default view', 'wpff-faq' ); ?></th>
+						<td>
+							<label style="margin-right:16px;">
+								<input type="radio" name="view_mode" value="accordion" <?php checked( 'accordion', $settings['view_mode'] ); ?> />
+								<?php esc_html_e( 'Accordion (click to expand)', 'wpff-faq' ); ?>
+							</label>
+							<label>
+								<input type="radio" name="view_mode" value="flat" <?php checked( 'flat', $settings['view_mode'] ); ?> />
+								<?php esc_html_e( 'Flat (answers always visible)', 'wpff-faq' ); ?>
+							</label>
+						</td>
+					</tr>
+				</table>
+				<?php submit_button( __( 'Save Settings', 'wpff-faq' ) ); ?>
 			</form>
 		</div>
 		<?php
