@@ -19,6 +19,9 @@ class WPFF_FAQ {
 	/** @var array<int, array> Pairs collected by shortcodes during this request, keyed by FAQ post ID. */
 	private array $shortcode_schema_pairs = array();
 
+	/** @var int Incremented per rendered FAQ list, so each gets a unique <details name=""> exclusive-accordion group. */
+	private int $render_instance = 0;
+
 	public static function get_instance(): self {
 		if ( null === self::$instance ) {
 			self::$instance = new self();
@@ -82,6 +85,9 @@ class WPFF_FAQ {
 
 		// Global display settings
 		add_action( 'admin_menu', array( $this, 'add_settings_menu' ) );
+
+		// "Settings" link on the Plugins list screen
+		add_filter( 'plugin_action_links_' . plugin_basename( WPFF_FAQ_FILE ), array( $this, 'add_settings_action_link' ) );
 	}
 
 	// -------------------------------------------------------------------------
@@ -239,27 +245,63 @@ class WPFF_FAQ {
 		$display_title = isset( $_POST['wpff_display_title'] ) ? '1' : '0';
 		update_post_meta( $post_id, '_wpff_display_title', $display_title );
 
-		update_post_meta( $post_id, '_wpff_title_font_size', $this->sanitize_font_size_field( 'wpff_title_font_size' ) );
-		update_post_meta( $post_id, '_wpff_description_font_size', $this->sanitize_font_size_field( 'wpff_description_font_size' ) );
+		update_post_meta( $post_id, '_wpff_title_font_size', $this->sanitize_px_field( 'wpff_title_font_size', 8, 96 ) );
+		update_post_meta( $post_id, '_wpff_description_font_size', $this->sanitize_px_field( 'wpff_description_font_size', 8, 96 ) );
+		update_post_meta( $post_id, '_wpff_item_spacing', $this->sanitize_px_field( 'wpff_item_spacing', 0, 100 ) );
+		update_post_meta( $post_id, '_wpff_title_padding_y', $this->sanitize_px_field( 'wpff_title_padding_y', 0, 100 ) );
 
 		$view_mode = isset( $_POST['wpff_view_mode'] ) ? sanitize_text_field( wp_unslash( $_POST['wpff_view_mode'] ) ) : '';
 		if ( ! in_array( $view_mode, array( 'accordion', 'flat' ), true ) ) {
 			$view_mode = '';
 		}
 		update_post_meta( $post_id, '_wpff_view_mode', $view_mode );
+
+		update_post_meta( $post_id, '_wpff_title_bg_color', $this->sanitize_color_override_field( 'wpff_title_bg_color_override', 'wpff_title_bg_color' ) );
+		update_post_meta( $post_id, '_wpff_title_font_color', $this->sanitize_inherit_color_field( 'wpff_title_font_color_inherit', 'wpff_title_font_color' ) );
+		update_post_meta( $post_id, '_wpff_description_font_color', $this->sanitize_inherit_color_field( 'wpff_description_font_color_inherit', 'wpff_description_font_color' ) );
+		update_post_meta( $post_id, '_wpff_active_border_color', $this->sanitize_color_override_field( 'wpff_active_border_color_override', 'wpff_active_border_color' ) );
+		update_post_meta( $post_id, '_wpff_inactive_border_color', $this->sanitize_color_override_field( 'wpff_inactive_border_color_override', 'wpff_inactive_border_color' ) );
 	}
 
 	/**
-	 * Reads a per-item font size field from $_POST, clamping to 8-96px.
+	 * Reads a per-item numeric px field from $_POST, clamping to the given range.
 	 * Returns '' (meaning "use global default") when the field was left blank.
 	 */
-	private function sanitize_font_size_field( string $field ): string {
+	private function sanitize_px_field( string $field, int $min, int $max ): string {
 		if ( ! isset( $_POST[ $field ] ) || '' === $_POST[ $field ] ) {
 			return '';
 		}
 
 		$size = (int) $_POST[ $field ];
-		return (string) max( 8, min( 96, $size ) );
+		return (string) max( $min, min( $max, $size ) );
+	}
+
+	/**
+	 * Reads a per-item color override from $_POST. A checkbox distinguishes "inherit global"
+	 * from an explicit override, since a native color input can't itself represent a blank value.
+	 * Returns '' (inherit) when the checkbox is unticked or the submitted color is invalid.
+	 */
+	private function sanitize_color_override_field( string $checkbox_field, string $color_field ): string {
+		if ( ! isset( $_POST[ $checkbox_field ] ) || ! isset( $_POST[ $color_field ] ) ) {
+			return '';
+		}
+
+		$color = sanitize_hex_color( wp_unslash( $_POST[ $color_field ] ) );
+		return null !== $color ? $color : '';
+	}
+
+	/**
+	 * Reads a color field whose checkbox means "inherit" (the opposite sense of
+	 * sanitize_color_override_field()). Returns '' (inherit) when the checkbox is
+	 * ticked, missing, or the submitted color is invalid; otherwise the sanitized hex.
+	 */
+	private function sanitize_inherit_color_field( string $inherit_checkbox_field, string $color_field ): string {
+		if ( isset( $_POST[ $inherit_checkbox_field ] ) || ! isset( $_POST[ $color_field ] ) ) {
+			return '';
+		}
+
+		$color = sanitize_hex_color( wp_unslash( $_POST[ $color_field ] ) );
+		return null !== $color ? $color : '';
 	}
 
 	/**
@@ -403,10 +445,20 @@ class WPFF_FAQ {
 		$settings = $this->get_effective_display_settings( $faq_id );
 		$is_flat  = 'flat' === $settings['view_mode'];
 
+		$title_color = ( '' !== $settings['title_font_color'] ) ? $settings['title_font_color'] : 'inherit';
+		$desc_color  = ( '' !== $settings['description_font_color'] ) ? $settings['description_font_color'] : 'inherit';
+
 		$style = sprintf(
-			'--wpff-faq-title-size:%dpx;--wpff-faq-desc-size:%dpx;',
+			'--wpff-faq-title-size:%dpx;--wpff-faq-desc-size:%dpx;--wpff-faq-title-bg:%s;--wpff-faq-title-color:%s;--wpff-faq-desc-color:%s;--wpff-faq-border-active:%s;--wpff-faq-border-inactive:%s;--wpff-faq-item-gap:%dpx;--wpff-faq-title-padding-y:%dpx;',
 			$settings['title_font_size'],
-			$settings['description_font_size']
+			$settings['description_font_size'],
+			$settings['title_bg_color'],
+			$title_color,
+			$desc_color,
+			$settings['active_border_color'],
+			$settings['inactive_border_color'],
+			$settings['item_spacing'],
+			$settings['title_padding_y']
 		);
 
 		$wrapper_class = 'wpff-faq' . ( $is_flat ? ' wpff-faq--flat' : '' );
@@ -418,6 +470,12 @@ class WPFF_FAQ {
 		}
 
 		$html .= '<div class="wpff-faq__list">';
+
+		// A shared name="" groups <details> into a native, JS-free exclusive accordion
+		// (opening one closes the others) in browsers that support it; unsupported
+		// browsers just ignore it and every item toggles independently as before.
+		$group_name = 'wpff-faq-group-' . ( ++$this->render_instance );
+		$is_first   = true;
 
 		foreach ( $pairs as $pair ) {
 			$question = ! empty( $pair['question'] ) ? $pair['question'] : '';
@@ -435,7 +493,10 @@ class WPFF_FAQ {
 				$html .= $body;
 				$html .= '</div>';
 			} else {
-				$html .= '<details class="wpff-faq__item">';
+				$details_attrs  = ( $settings['first_open'] && $is_first ) ? ' open' : '';
+				$details_attrs .= $settings['one_at_a_time'] ? ' name="' . esc_attr( $group_name ) . '"' : '';
+
+				$html .= '<details class="wpff-faq__item"' . $details_attrs . '>';
 				$html .= '<summary class="wpff-faq__summary">';
 				$html .= '<svg class="wpff-faq__icon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
 				$html .= esc_html( $question );
@@ -443,6 +504,8 @@ class WPFF_FAQ {
 				$html .= $body;
 				$html .= '</details>';
 			}
+
+			$is_first = false;
 		}
 
 		$html .= '</div></div>';
@@ -451,13 +514,23 @@ class WPFF_FAQ {
 	}
 
 	/**
-	 * Global display defaults (font sizes + view mode), merged over hardcoded fallbacks.
+	 * Global display defaults (font sizes/colors, view mode, spacing, padding),
+	 * merged over hardcoded fallbacks. Also the values a "Reset to Defaults" restores.
 	 */
 	private function get_global_display_settings(): array {
 		$defaults = array(
-			'title_font_size'       => 16,
-			'description_font_size' => 15,
-			'view_mode'             => 'accordion',
+			'title_font_size'        => 16,
+			'description_font_size'  => 15,
+			'view_mode'              => 'accordion',
+			'title_bg_color'         => '#ffffff',
+			'title_font_color'       => '', // '' = inherit the theme's text color.
+			'description_font_color' => '', // '' = inherit the theme's text color.
+			'active_border_color'    => '#1a1a1a',
+			'inactive_border_color'  => '#d8d8d4',
+			'first_open'             => false,
+			'one_at_a_time'          => false,
+			'item_spacing'           => 8,
+			'title_padding_y'        => 16,
 		);
 
 		$saved = get_option( 'wpff_faq_settings', array() );
@@ -469,7 +542,7 @@ class WPFF_FAQ {
 	}
 
 	/**
-	 * Global settings with any per-FAQ overrides (title/description font size, view mode) applied.
+	 * Global settings with any per-FAQ overrides applied.
 	 */
 	private function get_effective_display_settings( int $faq_id ): array {
 		$settings = $this->get_global_display_settings();
@@ -491,6 +564,41 @@ class WPFF_FAQ {
 		$view_mode = get_post_meta( $faq_id, '_wpff_view_mode', true );
 		if ( in_array( $view_mode, array( 'accordion', 'flat' ), true ) ) {
 			$settings['view_mode'] = $view_mode;
+		}
+
+		$title_bg_color = get_post_meta( $faq_id, '_wpff_title_bg_color', true );
+		if ( '' !== $title_bg_color ) {
+			$settings['title_bg_color'] = $title_bg_color;
+		}
+
+		$title_font_color = get_post_meta( $faq_id, '_wpff_title_font_color', true );
+		if ( '' !== $title_font_color ) {
+			$settings['title_font_color'] = $title_font_color;
+		}
+
+		$desc_font_color = get_post_meta( $faq_id, '_wpff_description_font_color', true );
+		if ( '' !== $desc_font_color ) {
+			$settings['description_font_color'] = $desc_font_color;
+		}
+
+		$active_border_color = get_post_meta( $faq_id, '_wpff_active_border_color', true );
+		if ( '' !== $active_border_color ) {
+			$settings['active_border_color'] = $active_border_color;
+		}
+
+		$inactive_border_color = get_post_meta( $faq_id, '_wpff_inactive_border_color', true );
+		if ( '' !== $inactive_border_color ) {
+			$settings['inactive_border_color'] = $inactive_border_color;
+		}
+
+		$item_spacing = get_post_meta( $faq_id, '_wpff_item_spacing', true );
+		if ( '' !== $item_spacing ) {
+			$settings['item_spacing'] = (int) $item_spacing;
+		}
+
+		$title_padding_y = get_post_meta( $faq_id, '_wpff_title_padding_y', true );
+		if ( '' !== $title_padding_y ) {
+			$settings['title_padding_y'] = (int) $title_padding_y;
 		}
 
 		return $settings;
@@ -663,9 +771,16 @@ class WPFF_FAQ {
 		$value   = get_post_meta( $post->ID, '_wpff_display_title', true );
 		$checked = ( '' === $value ) || ( '1' === $value );
 
-		$title_size = get_post_meta( $post->ID, '_wpff_title_font_size', true );
-		$desc_size  = get_post_meta( $post->ID, '_wpff_description_font_size', true );
-		$view_mode  = get_post_meta( $post->ID, '_wpff_view_mode', true );
+		$title_size            = get_post_meta( $post->ID, '_wpff_title_font_size', true );
+		$desc_size             = get_post_meta( $post->ID, '_wpff_description_font_size', true );
+		$view_mode             = get_post_meta( $post->ID, '_wpff_view_mode', true );
+		$title_bg_color        = get_post_meta( $post->ID, '_wpff_title_bg_color', true );
+		$title_font_color      = get_post_meta( $post->ID, '_wpff_title_font_color', true );
+		$desc_font_color       = get_post_meta( $post->ID, '_wpff_description_font_color', true );
+		$active_border_color   = get_post_meta( $post->ID, '_wpff_active_border_color', true );
+		$inactive_border_color = get_post_meta( $post->ID, '_wpff_inactive_border_color', true );
+		$item_spacing          = get_post_meta( $post->ID, '_wpff_item_spacing', true );
+		$title_padding_y       = get_post_meta( $post->ID, '_wpff_title_padding_y', true );
 
 		$global      = $this->get_global_display_settings();
 		$global_view = ( 'flat' === $global['view_mode'] )
@@ -684,7 +799,7 @@ class WPFF_FAQ {
 
 		<hr style="margin:14px 0;" />
 
-		<p class="wpff-display-option-label"><?php esc_html_e( 'Question font size (px)', 'wpff-faq' ); ?></p>
+		<p class="wpff-display-option-label"><?php esc_html_e( 'Question font size', 'wpff-faq' ); ?></p>
 		<input
 			type="number"
 			min="8"
@@ -693,9 +808,9 @@ class WPFF_FAQ {
 			value="<?php echo esc_attr( $title_size ); ?>"
 			placeholder="<?php echo esc_attr( $global['title_font_size'] ); ?>"
 			class="small-text"
-		/>
+		/> px
 
-		<p class="wpff-display-option-label"><?php esc_html_e( 'Answer font size (px)', 'wpff-faq' ); ?></p>
+		<p class="wpff-display-option-label"><?php esc_html_e( 'Answer font size', 'wpff-faq' ); ?></p>
 		<input
 			type="number"
 			min="8"
@@ -704,7 +819,7 @@ class WPFF_FAQ {
 			value="<?php echo esc_attr( $desc_size ); ?>"
 			placeholder="<?php echo esc_attr( $global['description_font_size'] ); ?>"
 			class="small-text"
-		/>
+		/> px
 		<p class="description" style="margin-top:4px;"><?php esc_html_e( 'Leave blank to use the global default.', 'wpff-faq' ); ?></p>
 
 		<p class="wpff-display-option-label"><?php esc_html_e( 'View', 'wpff-faq' ); ?></p>
@@ -718,6 +833,121 @@ class WPFF_FAQ {
 			<option value="accordion" <?php selected( 'accordion', $view_mode ); ?>><?php esc_html_e( 'Accordion (click to expand)', 'wpff-faq' ); ?></option>
 			<option value="flat" <?php selected( 'flat', $view_mode ); ?>><?php esc_html_e( 'Flat (always visible)', 'wpff-faq' ); ?></option>
 		</select>
+
+		<hr style="margin:14px 0;" />
+
+		<label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+			<input
+				type="checkbox"
+				name="wpff_title_bg_color_override"
+				value="1"
+				<?php checked( '' !== $title_bg_color ); ?>
+			/>
+			<?php esc_html_e( 'Custom question background color', 'wpff-faq' ); ?>
+		</label>
+		<input
+			type="color"
+			name="wpff_title_bg_color"
+			value="<?php echo esc_attr( '' !== $title_bg_color ? $title_bg_color : $global['title_bg_color'] ); ?>"
+			style="margin-top:6px;"
+		/>
+
+		<p class="wpff-display-option-label" style="margin-top:12px;"><?php esc_html_e( 'Question font color', 'wpff-faq' ); ?></p>
+		<label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+			<input
+				type="checkbox"
+				name="wpff_title_font_color_inherit"
+				value="1"
+				<?php checked( '' === $title_font_color ); ?>
+				onchange="document.getElementById('wpff-meta-title-font-color').style.display = this.checked ? 'none' : 'block';"
+			/>
+			<?php esc_html_e( 'Inherit from global default', 'wpff-faq' ); ?>
+		</label>
+		<input
+			type="color"
+			id="wpff-meta-title-font-color"
+			name="wpff_title_font_color"
+			value="<?php echo esc_attr( '' !== $title_font_color ? $title_font_color : ( '' !== $global['title_font_color'] ? $global['title_font_color'] : '#1a1a1a' ) ); ?>"
+			style="margin-top:6px;<?php echo ( '' === $title_font_color ) ? 'display:none;' : ''; ?>"
+		/>
+
+		<hr style="margin:14px 0;" />
+
+		<p class="wpff-display-option-label"><?php esc_html_e( 'Answer font color', 'wpff-faq' ); ?></p>
+		<label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+			<input
+				type="checkbox"
+				name="wpff_description_font_color_inherit"
+				value="1"
+				<?php checked( '' === $desc_font_color ); ?>
+				onchange="document.getElementById('wpff-meta-desc-font-color').style.display = this.checked ? 'none' : 'block';"
+			/>
+			<?php esc_html_e( 'Inherit from global default', 'wpff-faq' ); ?>
+		</label>
+		<input
+			type="color"
+			id="wpff-meta-desc-font-color"
+			name="wpff_description_font_color"
+			value="<?php echo esc_attr( '' !== $desc_font_color ? $desc_font_color : ( '' !== $global['description_font_color'] ? $global['description_font_color'] : '#555555' ) ); ?>"
+			style="margin-top:6px;<?php echo ( '' === $desc_font_color ) ? 'display:none;' : ''; ?>"
+		/>
+
+		<hr style="margin:14px 0;" />
+
+		<label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+			<input
+				type="checkbox"
+				name="wpff_active_border_color_override"
+				value="1"
+				<?php checked( '' !== $active_border_color ); ?>
+			/>
+			<?php esc_html_e( 'Custom active item border color', 'wpff-faq' ); ?>
+		</label>
+		<input
+			type="color"
+			name="wpff_active_border_color"
+			value="<?php echo esc_attr( '' !== $active_border_color ? $active_border_color : $global['active_border_color'] ); ?>"
+			style="margin-top:6px;"
+		/>
+
+		<label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-top:12px;">
+			<input
+				type="checkbox"
+				name="wpff_inactive_border_color_override"
+				value="1"
+				<?php checked( '' !== $inactive_border_color ); ?>
+			/>
+			<?php esc_html_e( 'Custom inactive item border color', 'wpff-faq' ); ?>
+		</label>
+		<input
+			type="color"
+			name="wpff_inactive_border_color"
+			value="<?php echo esc_attr( '' !== $inactive_border_color ? $inactive_border_color : $global['inactive_border_color'] ); ?>"
+			style="margin-top:6px;"
+		/>
+
+		<p class="wpff-display-option-label"><?php esc_html_e( 'Question vertical padding', 'wpff-faq' ); ?></p>
+		<input
+			type="number"
+			min="0"
+			max="100"
+			name="wpff_title_padding_y"
+			value="<?php echo esc_attr( $title_padding_y ); ?>"
+			placeholder="<?php echo esc_attr( $global['title_padding_y'] ); ?>"
+			class="small-text"
+		/> px
+
+		<p class="wpff-display-option-label"><?php esc_html_e( 'Space between questions', 'wpff-faq' ); ?></p>
+		<input
+			type="number"
+			min="0"
+			max="100"
+			name="wpff_item_spacing"
+			value="<?php echo esc_attr( $item_spacing ); ?>"
+			placeholder="<?php echo esc_attr( $global['item_spacing'] ); ?>"
+			class="small-text"
+		/> px
+		<p class="description" style="margin-top:4px;"><?php esc_html_e( 'Leave blank to use the global default.', 'wpff-faq' ); ?></p>
 		<?php
 	}
 
@@ -1226,6 +1456,15 @@ class WPFF_FAQ {
 	// Global display settings
 	// -------------------------------------------------------------------------
 
+	/**
+	 * Adds a "Settings" link next to Deactivate on the Plugins list screen.
+	 */
+	public function add_settings_action_link( array $links ): array {
+		$settings_link = '<a href="' . esc_url( admin_url( 'edit.php?post_type=wpff_faq&page=wpff-faq-settings' ) ) . '">' . esc_html__( 'Settings', 'wpff-faq' ) . '</a>';
+		array_unshift( $links, $settings_link );
+		return $links;
+	}
+
 	public function add_settings_menu(): void {
 		$hook = add_submenu_page(
 			'edit.php?post_type=wpff_faq',
@@ -1238,6 +1477,7 @@ class WPFF_FAQ {
 
 		if ( $hook ) {
 			add_action( "load-{$hook}", array( $this, 'handle_settings_submission' ) );
+			add_action( "load-{$hook}", array( $this, 'handle_settings_reset' ) );
 		}
 	}
 
@@ -1259,23 +1499,81 @@ class WPFF_FAQ {
 		$desc_size  = isset( $_POST['description_font_size'] ) ? (int) $_POST['description_font_size'] : 15;
 		$view_mode  = ( isset( $_POST['view_mode'] ) && 'flat' === $_POST['view_mode'] ) ? 'flat' : 'accordion';
 
+		$title_bg_color = isset( $_POST['title_bg_color'] ) ? sanitize_hex_color( wp_unslash( $_POST['title_bg_color'] ) ) : null;
+		if ( null === $title_bg_color ) {
+			$title_bg_color = '#ffffff';
+		}
+
+		$title_font_color = $this->sanitize_inherit_color_field( 'title_font_color_inherit', 'title_font_color' );
+		$desc_font_color  = $this->sanitize_inherit_color_field( 'description_font_color_inherit', 'description_font_color' );
+
+		$active_border_color = isset( $_POST['active_border_color'] ) ? sanitize_hex_color( wp_unslash( $_POST['active_border_color'] ) ) : null;
+		if ( null === $active_border_color ) {
+			$active_border_color = '#1a1a1a';
+		}
+
+		$inactive_border_color = isset( $_POST['inactive_border_color'] ) ? sanitize_hex_color( wp_unslash( $_POST['inactive_border_color'] ) ) : null;
+		if ( null === $inactive_border_color ) {
+			$inactive_border_color = '#d8d8d4';
+		}
+
+		$item_spacing    = isset( $_POST['item_spacing'] ) ? (int) $_POST['item_spacing'] : 8;
+		$title_padding_y = isset( $_POST['title_padding_y'] ) ? (int) $_POST['title_padding_y'] : 16;
+
+		$first_open    = isset( $_POST['first_open'] );
+		$one_at_a_time = isset( $_POST['one_at_a_time'] );
+
 		$settings = array(
-			'title_font_size'       => max( 8, min( 96, $title_size ) ),
-			'description_font_size' => max( 8, min( 96, $desc_size ) ),
-			'view_mode'             => $view_mode,
+			'title_font_size'        => max( 8, min( 96, $title_size ) ),
+			'description_font_size'  => max( 8, min( 96, $desc_size ) ),
+			'view_mode'              => $view_mode,
+			'title_bg_color'         => $title_bg_color,
+			'title_font_color'       => $title_font_color,
+			'description_font_color' => $desc_font_color,
+			'active_border_color'    => $active_border_color,
+			'inactive_border_color'  => $inactive_border_color,
+			'first_open'             => $first_open,
+			'one_at_a_time'          => $one_at_a_time,
+			'item_spacing'           => max( 0, min( 100, $item_spacing ) ),
+			'title_padding_y'        => max( 0, min( 100, $title_padding_y ) ),
 		);
 
 		update_option( 'wpff_faq_settings', $settings );
 
-		set_transient( 'wpff_faq_settings_notice_' . get_current_user_id(), true, MINUTE_IN_SECONDS );
+		set_transient( 'wpff_faq_settings_notice_' . get_current_user_id(), 'saved', MINUTE_IN_SECONDS );
+		wp_safe_redirect( admin_url( 'edit.php?post_type=wpff_faq&page=wpff-faq-settings' ) );
+		exit;
+	}
+
+	/**
+	 * Resets all global display settings back to the hardcoded defaults in
+	 * get_global_display_settings() by simply deleting the saved option.
+	 */
+	public function handle_settings_reset(): void {
+		if ( ! isset( $_POST['wpff_faq_settings_reset_nonce'] ) ) {
+			return;
+		}
+
+		$nonce = sanitize_text_field( wp_unslash( $_POST['wpff_faq_settings_reset_nonce'] ) );
+		if ( ! wp_verify_nonce( $nonce, 'wpff_faq_settings_reset' ) ) {
+			wp_die( esc_html__( 'Security check failed. Please try again.', 'wpff-faq' ) );
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do this.', 'wpff-faq' ) );
+		}
+
+		delete_option( 'wpff_faq_settings' );
+
+		set_transient( 'wpff_faq_settings_notice_' . get_current_user_id(), 'reset', MINUTE_IN_SECONDS );
 		wp_safe_redirect( admin_url( 'edit.php?post_type=wpff_faq&page=wpff-faq-settings' ) );
 		exit;
 	}
 
 	public function render_settings_page(): void {
 		$transient_key = 'wpff_faq_settings_notice_' . get_current_user_id();
-		$saved         = get_transient( $transient_key );
-		if ( $saved ) {
+		$notice        = get_transient( $transient_key );
+		if ( $notice ) {
 			delete_transient( $transient_key );
 		}
 
@@ -1284,8 +1582,10 @@ class WPFF_FAQ {
 		<div class="wrap">
 			<h1><?php esc_html_e( 'FAQ Settings', 'wpff-faq' ); ?></h1>
 
-			<?php if ( $saved ) : ?>
+			<?php if ( 'saved' === $notice ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Settings saved.', 'wpff-faq' ); ?></p></div>
+			<?php elseif ( 'reset' === $notice ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Settings reset to defaults.', 'wpff-faq' ); ?></p></div>
 			<?php endif; ?>
 
 			<p>
@@ -1296,7 +1596,7 @@ class WPFF_FAQ {
 				<?php wp_nonce_field( 'wpff_faq_settings', 'wpff_faq_settings_nonce' ); ?>
 				<table class="form-table" role="presentation">
 					<tr>
-						<th scope="row"><label for="wpff-title-font-size"><?php esc_html_e( 'Question font size (px)', 'wpff-faq' ); ?></label></th>
+						<th scope="row"><label for="wpff-title-font-size"><?php esc_html_e( 'Question font size', 'wpff-faq' ); ?></label></th>
 						<td>
 							<input
 								type="number"
@@ -1306,11 +1606,11 @@ class WPFF_FAQ {
 								name="title_font_size"
 								value="<?php echo esc_attr( $settings['title_font_size'] ); ?>"
 								class="small-text"
-							/>
+							/> px
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><label for="wpff-desc-font-size"><?php esc_html_e( 'Answer font size (px)', 'wpff-faq' ); ?></label></th>
+						<th scope="row"><label for="wpff-desc-font-size"><?php esc_html_e( 'Answer font size', 'wpff-faq' ); ?></label></th>
 						<td>
 							<input
 								type="number"
@@ -1320,24 +1620,152 @@ class WPFF_FAQ {
 								name="description_font_size"
 								value="<?php echo esc_attr( $settings['description_font_size'] ); ?>"
 								class="small-text"
-							/>
+							/> px
 						</td>
 					</tr>
 					<tr>
 						<th scope="row"><?php esc_html_e( 'Default view', 'wpff-faq' ); ?></th>
 						<td>
-							<label style="margin-right:16px;">
+							<label style="display:block;">
 								<input type="radio" name="view_mode" value="accordion" <?php checked( 'accordion', $settings['view_mode'] ); ?> />
 								<?php esc_html_e( 'Accordion (click to expand)', 'wpff-faq' ); ?>
 							</label>
-							<label>
+							<label style="display:block;margin-top:4px;">
 								<input type="radio" name="view_mode" value="flat" <?php checked( 'flat', $settings['view_mode'] ); ?> />
 								<?php esc_html_e( 'Flat (answers always visible)', 'wpff-faq' ); ?>
 							</label>
 						</td>
 					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Accordion behavior', 'wpff-faq' ); ?></th>
+						<td>
+							<label style="display:block;">
+								<input type="checkbox" name="first_open" value="1" <?php checked( $settings['first_open'] ); ?> />
+								<?php esc_html_e( 'Open the first question by default', 'wpff-faq' ); ?>
+							</label>
+							<label style="display:block;margin-top:4px;">
+								<input type="checkbox" name="one_at_a_time" value="1" <?php checked( $settings['one_at_a_time'] ); ?> />
+								<?php esc_html_e( 'Only allow one open question at a time', 'wpff-faq' ); ?>
+							</label>
+							<p class="description"><?php esc_html_e( 'Only applies in accordion view.', 'wpff-faq' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="wpff-title-bg-color"><?php esc_html_e( 'Question background color', 'wpff-faq' ); ?></label></th>
+						<td>
+							<input
+								type="color"
+								id="wpff-title-bg-color"
+								name="title_bg_color"
+								value="<?php echo esc_attr( $settings['title_bg_color'] ); ?>"
+							/>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Question font color', 'wpff-faq' ); ?></th>
+						<td>
+							<label style="display:flex;align-items:center;gap:6px;">
+								<input
+									type="checkbox"
+									name="title_font_color_inherit"
+									value="1"
+									<?php checked( '' === $settings['title_font_color'] ); ?>
+									onchange="document.getElementById('wpff-title-font-color').style.display = this.checked ? 'none' : 'block';"
+								/>
+								<?php esc_html_e( 'Inherit from theme', 'wpff-faq' ); ?>
+							</label>
+							<input
+								type="color"
+								id="wpff-title-font-color"
+								name="title_font_color"
+								value="<?php echo esc_attr( '' !== $settings['title_font_color'] ? $settings['title_font_color'] : '#1a1a1a' ); ?>"
+								style="margin-top:6px;<?php echo ( '' === $settings['title_font_color'] ) ? 'display:none;' : ''; ?>"
+							/>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Answer font color', 'wpff-faq' ); ?></th>
+						<td>
+							<label style="display:flex;align-items:center;gap:6px;">
+								<input
+									type="checkbox"
+									name="description_font_color_inherit"
+									value="1"
+									<?php checked( '' === $settings['description_font_color'] ); ?>
+									onchange="document.getElementById('wpff-desc-font-color').style.display = this.checked ? 'none' : 'block';"
+								/>
+								<?php esc_html_e( 'Inherit from theme', 'wpff-faq' ); ?>
+							</label>
+							<input
+								type="color"
+								id="wpff-desc-font-color"
+								name="description_font_color"
+								value="<?php echo esc_attr( '' !== $settings['description_font_color'] ? $settings['description_font_color'] : '#555555' ); ?>"
+								style="margin-top:6px;<?php echo ( '' === $settings['description_font_color'] ) ? 'display:none;' : ''; ?>"
+							/>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="wpff-active-border-color"><?php esc_html_e( 'Active item border color', 'wpff-faq' ); ?></label></th>
+						<td>
+							<input
+								type="color"
+								id="wpff-active-border-color"
+								name="active_border_color"
+								value="<?php echo esc_attr( $settings['active_border_color'] ); ?>"
+							/>
+							<p class="description"><?php esc_html_e( 'Used for the currently open question in accordion view.', 'wpff-faq' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="wpff-inactive-border-color"><?php esc_html_e( 'Inactive item border color', 'wpff-faq' ); ?></label></th>
+						<td>
+							<input
+								type="color"
+								id="wpff-inactive-border-color"
+								name="inactive_border_color"
+								value="<?php echo esc_attr( $settings['inactive_border_color'] ); ?>"
+							/>
+							<p class="description"><?php esc_html_e( 'Used for closed questions, and for all questions in flat view.', 'wpff-faq' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="wpff-title-padding-y"><?php esc_html_e( 'Question vertical padding', 'wpff-faq' ); ?></label></th>
+						<td>
+							<input
+								type="number"
+								min="0"
+								max="100"
+								id="wpff-title-padding-y"
+								name="title_padding_y"
+								value="<?php echo esc_attr( $settings['title_padding_y'] ); ?>"
+								class="small-text"
+							/> px
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="wpff-item-spacing"><?php esc_html_e( 'Space between questions', 'wpff-faq' ); ?></label></th>
+						<td>
+							<input
+								type="number"
+								min="0"
+								max="100"
+								id="wpff-item-spacing"
+								name="item_spacing"
+								value="<?php echo esc_attr( $settings['item_spacing'] ); ?>"
+								class="small-text"
+							/> px
+						</td>
+					</tr>
 				</table>
 				<?php submit_button( __( 'Save Settings', 'wpff-faq' ) ); ?>
+			</form>
+
+			<hr style="margin:24px 0;" />
+
+			<form method="post" onsubmit="return confirm('<?php echo esc_js( __( 'Reset all FAQ display settings to their defaults? This cannot be undone.', 'wpff-faq' ) ); ?>');">
+				<?php wp_nonce_field( 'wpff_faq_settings_reset', 'wpff_faq_settings_reset_nonce' ); ?>
+				<?php submit_button( __( 'Reset to Defaults', 'wpff-faq' ), 'delete', 'wpff_faq_reset_submit', false ); ?>
 			</form>
 		</div>
 		<?php

@@ -3,7 +3,7 @@
  * Plugin Name: WP Fix Fast FAQ
  * Description: A simple but performance and SEO oriented FAQ plugin that easily integrates with WooCommerce products, Gutenberg blocks. Can be added via shortcode. Generates auto JSON-LD schema.
  * Version:     1.2.0
- * Author:      WP Fix Fast
+ * Author:      Ozgur Sar
  * Author URI:  https://wpfixfast.com/
  * Plugin URI:  https://wpfixfast.com/
  * Text Domain: wpff-faq

@@ -30,13 +30,13 @@
 .wpff-faq__list {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: var(--wpff-faq-item-gap, 0.5rem);
 }
 
 /* Item wrapper */
 .wpff-faq__item {
   background: #fff;
-  border: 1.5px solid #d8d8d4;
+  border: 1.5px solid var(--wpff-faq-border-inactive, #d8d8d4);
   border-radius: 4px;
   overflow: hidden;
   transition: border-color 0.25s;
@@ -46,7 +46,7 @@ details.wpff-faq__item:hover {
   border-color: #999;
 }
 details.wpff-faq__item[open] {
-  border-color: #1a1a1a;
+  border-color: var(--wpff-faq-border-active, #1a1a1a);
 }
 
 /* Summary row */
@@ -55,7 +55,12 @@ details.wpff-faq__item[open] {
   display: flex;
   align-items: center;
   gap: 0.85rem;
-  padding: 1rem 1.25rem;
+  padding-top: var(--wpff-faq-title-padding-y, 1rem);
+  padding-bottom: var(--wpff-faq-title-padding-y, 1rem);
+  padding-left: 1.25rem;
+  padding-right: 1.25rem;
+  background: var(--wpff-faq-title-bg, transparent);
+  color: var(--wpff-faq-title-color, inherit);
   font-size: var(--wpff-faq-title-size, 1rem);
   font-weight: 500;
   cursor: pointer;
@@ -66,11 +71,11 @@ details.wpff-faq__item .wpff-faq__summary::-webkit-details-marker {
   display: none;
 }
 
-/* toggle icon */
+/* toggle icon: follows the question font color (inherited from .wpff-faq__summary) */
 .wpff-faq__icon {
   flex-shrink: 0;
   transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-  color: #1a1a1a;
+  color: inherit;
 }
 
 details.wpff-faq__item[open] .wpff-faq__icon {
@@ -82,7 +87,7 @@ details.wpff-faq__item[open] .wpff-faq__icon {
   padding: 0.85rem 1.25rem 1.1rem 3.4rem;
   font-size: var(--wpff-faq-desc-size, 0.95rem);
   line-height: 1.65;
-  color: #555;
+  color: var(--wpff-faq-desc-color, inherit);
   border-top: 1px solid #d8d8d4;
 }
 
